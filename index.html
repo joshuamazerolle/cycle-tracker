@@ -45,6 +45,12 @@
   .affirm { text-align:center; padding:18px 20px; }
   .affirm .label { font-size:11px; letter-spacing:1.5px; text-transform:uppercase; color:#c2577a; margin-bottom:6px; }
   .affirm p { margin:0; font-family:Georgia,'Times New Roman',serif; font-style:italic; font-size:18px; line-height:1.45; }
+  .cell .heart { position:absolute; top:1px; right:3px; font-size:11px; line-height:1; color:#d6336c; text-shadow:0 0 2px #fff, 0 0 2px #fff; }
+  .notebox { margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+  .notebox textarea { width:100%; min-height:90px; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); resize:vertical; }
+  .notes { margin-top:8px; }
+  .note { background:color-mix(in srgb, #f6b3c3 25%, var(--card)); border-radius:10px; padding:10px 12px; margin-top:8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); font-size:15px; }
+  .note small { display:block; margin-top:4px; color:var(--muted); font-size:11px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:10px 16px; border-radius:10px; opacity:0; transition:opacity .2s; pointer-events:none; }
 </style>
 </head>
@@ -76,6 +82,17 @@
       <span class="muted">Mood (optional) · 1 rough, 100 great</span>
       <button onclick="act('logMood', +$('mood').value)">Save mood</button>
     </div>
+    <div class="row" style="margin-top:12px">
+      <button id="noteToggle" onclick="toggleNote()"><span style="color:#d6336c">♥</span> Add note</button>
+    </div>
+    <div class="notebox" id="notebox" hidden>
+      <div class="muted" style="margin-bottom:6px">Note for <span id="noteDay"></span></div>
+      <textarea id="noteText" maxlength="2000" placeholder="How are you feeling today?"></textarea>
+      <div class="row between" style="margin-top:8px">
+        <button onclick="toggleNote(false)">Cancel</button>
+        <button class="primary" onclick="saveNote()">Add note</button>
+      </div>
+    </div>
   </div>
 
   <div class="card">
@@ -84,9 +101,10 @@
     </div>
     <div class="cal" id="cal"></div>
     <div class="muted" id="info" style="margin-top:10px;min-height:20px">Tap a day for details.</div>
+    <div class="notes" id="notes"></div>
     <div class="legend"></div>
     <div class="row between muted" style="font-size:12px;margin-top:4px">
-      <span>Rough</span><span><span class="swatch"></span> period · <span class="swatch ov"></span> ovulation · faded = forecast</span><span>Great</span>
+      <span>Rough</span><span><span class="swatch"></span> period · <span class="swatch ov"></span> ovulation · <span style="color:#d6336c">♥</span> note · faded = forecast</span><span>Great</span>
     </div>
   </div>
   <div id="toast"></div>
@@ -118,7 +136,7 @@
       if (m <= b[0]) { const t = (m - a[0]) / (b[0] - a[0]), x = j => Math.round(a[j] + (b[j] - a[j]) * t); return `hsl(${x(1)},${x(2)}%,${x(3)}%)`; }
     }
   }
-  if (!VIEW_ONLY) { $('date').value = localKey(now); showMood(); }
+  if (!VIEW_ONLY) { $('date').value = localKey(now); showMood(); $('date').addEventListener('change', () => { if (!$('notebox').hidden) $('noteDay').textContent = prettyDay($('date').value); }); }
 
   function showMood() { const v = +$('mood').value; $('moodval').textContent = v; $('moodval').style.background = color(v); }
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; setTimeout(() => t.style.opacity = 0, 2200); }
@@ -136,6 +154,38 @@
       }
     }
   }
+  // Notes go in a POST body; text/plain keeps it a simple request the script can accept.
+  async function send(fn, params, tries = 3) {
+    const body = JSON.stringify(Object.assign({ fn, k: KEY }, params));
+    for (let i = 1; ; i++) {
+      try {
+        const r = await fetch(API, { method: 'POST', body, credentials: 'omit' });
+        const j = await r.json();
+        if (!j.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { final: true });
+        return j.data;
+      } catch (e) {
+        if (e.final || i >= tries) throw e.final ? e : new Error('Could not reach the tracker. Check your connection and try again.');
+        await new Promise(res => setTimeout(res, 800 * i));
+      }
+    }
+  }
+  const prettyDay = k => new Date(k + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  function toggleNote(show) {
+    const box = $('notebox'); show = show === undefined ? box.hidden : show;
+    box.hidden = !show;
+    if (show) { $('noteDay').textContent = prettyDay($('date').value); $('noteText').focus(); }
+  }
+  function saveNote() {
+    const text = $('noteText').value.trim();
+    if (!text) { toast('Write something first'); return; }
+    const date = $('date').value, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    toast('Saving…');
+    send('logNote', { date, text, id }).then(msg => {
+      toast(msg); $('noteText').value = ''; toggleNote(false);
+      const [yy, mm] = date.split('-').map(Number); y = yy; m = mm; selected = date; load();
+    }).catch(e => toast(e.message));
+  }
+  let selected = null, lastDays = [];
   function load() { call('getView', { y, m }).then(render).catch(e => toast(e.message)); }
   function shift(d) { m += d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } load(); }
   function act(fn, mood) {
@@ -177,13 +227,26 @@
         (!d.empty && d.logged === null ? ' forecast' : '') + (d.isToday ? ' today' : '');
       if (!d.empty) el.style.background = d.color;
       el.textContent = i + 1;
+      if (d.notes && d.notes.length) { const ht = document.createElement('span'); ht.className = 'heart'; ht.textContent = '♥'; el.appendChild(ht); }
       el.onclick = () => pick(d);
       cal.appendChild(el);
     });
+    lastDays = v.days;
+    const sel = selected && v.days.find(d => d.date === selected);
+    if (sel) pick(sel);
   }
 
   function pick(d) {
-    if (!VIEW_ONLY && !d.future) $('date').value = d.date;
+    selected = d.date;
+    const box = $('notes'); box.innerHTML = '';
+    (d.notes || []).forEach(n => {
+      const el = document.createElement('div'); el.className = 'note';
+      const ht = document.createElement('span'); ht.textContent = '♥ '; ht.style.color = '#d6336c';
+      el.append(ht, n.text);
+      if (n.added) { const s = document.createElement('small'); s.textContent = 'Added ' + n.added; el.appendChild(s); }
+      box.appendChild(el);
+    });
+    if (!VIEW_ONLY && !d.future) { $('date').value = d.date; if (!$('notebox').hidden) $('noteDay').textContent = prettyDay(d.date); }
     $('info').textContent = d.empty ? d.date + ': no data yet' :
       `${d.date}: cycle day ${d.day} · ${d.phase} · mood ${d.logged !== null ? d.logged + ' (logged)' : d.expected + ' (forecast)'}`;
     if (!VIEW_ONLY && d.logged !== null) { $('mood').value = d.logged; showMood(); }
