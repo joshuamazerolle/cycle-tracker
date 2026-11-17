@@ -45,6 +45,8 @@
   .affirm { text-align:center; padding:18px 20px; }
   .affirm .label { font-size:11px; letter-spacing:1.5px; text-transform:uppercase; color:#c2577a; margin-bottom:6px; }
   .affirm p { margin:0; font-family:Georgia,'Times New Roman',serif; font-style:italic; font-size:18px; line-height:1.45; }
+  .cell.sel { box-shadow:0 0 0 2px var(--card), 0 0 0 4px #d6336c; z-index:1; }
+  .linkbtn { background:none; padding:6px 0; color:#be123c; font-size:14px; text-decoration:underline; }
   .cell .heart { position:absolute; top:1px; right:3px; font-size:11px; line-height:1; color:#d6336c; text-shadow:0 0 2px #fff, 0 0 2px #fff; }
   .notebox { margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
   .notebox textarea { width:100%; min-height:90px; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); resize:vertical; }
@@ -136,7 +138,7 @@
       if (m <= b[0]) { const t = (m - a[0]) / (b[0] - a[0]), x = j => Math.round(a[j] + (b[j] - a[j]) * t); return `hsl(${x(1)},${x(2)}%,${x(3)}%)`; }
     }
   }
-  if (!VIEW_ONLY) { $('date').value = localKey(now); showMood(); $('date').addEventListener('change', () => { if (!$('notebox').hidden) $('noteDay').textContent = prettyDay($('date').value); }); }
+  if (!VIEW_ONLY) { $('date').value = localKey(now); showMood(); $('date').addEventListener('change', () => { markSelected(); if (!$('notebox').hidden) $('noteDay').textContent = prettyDay($('date').value); }); }
 
   function showMood() { const v = +$('mood').value; $('moodval').textContent = v; $('moodval').style.background = color(v); }
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; setTimeout(() => t.style.opacity = 0, 2200); }
@@ -186,6 +188,17 @@
     }).catch(e => toast(e.message));
   }
   let selected = null, lastDays = [];
+  // Her page: ring the day she's logging for.
+  function markSelected() {
+    if (VIEW_ONLY) return;
+    document.querySelectorAll('.cell').forEach(c => c.classList.toggle('sel', c.dataset.date === $('date').value));
+  }
+  // Undo a mistaken "Period started": first tap asks, second tap removes.
+  function removeStart(date, btn) {
+    if (!btn.dataset.armed) { btn.dataset.armed = '1'; btn.textContent = 'Tap again to remove the period start on ' + prettyDay(date); return; }
+    toast('Removing…');
+    call('removePeriodStart', { date }).then(msg => { toast(msg); selected = date; load(); }).catch(e => toast(e.message));
+  }
   function load() { call('getView', { y, m }).then(render).catch(e => toast(e.message)); }
   function shift(d) { m += d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } load(); }
   function act(fn, mood) {
@@ -226,6 +239,8 @@
       el.className = 'cell' + (d.empty ? ' empty' : '') + (d.onPeriod ? ' period' : '') + (d.predicted ? ' predicted' : '') +
         (!d.empty && d.logged === null ? ' forecast' : '') + (d.isToday ? ' today' : '');
       if (!d.empty) el.style.background = d.color;
+      el.dataset.date = d.date;
+      if (!VIEW_ONLY && d.date === $('date').value) el.classList.add('sel');
       el.textContent = i + 1;
       if (d.notes && d.notes.length) { const ht = document.createElement('span'); ht.className = 'heart'; ht.textContent = '♥'; el.appendChild(ht); }
       el.onclick = () => pick(d);
@@ -246,7 +261,13 @@
       if (n.added) { const s = document.createElement('small'); s.textContent = 'Added ' + n.added; el.appendChild(s); }
       box.appendChild(el);
     });
-    if (!VIEW_ONLY && !d.future) { $('date').value = d.date; if (!$('notebox').hidden) $('noteDay').textContent = prettyDay(d.date); }
+    if (!VIEW_ONLY && !d.future) { $('date').value = d.date; markSelected(); if (!$('notebox').hidden) $('noteDay').textContent = prettyDay(d.date); }
+    if (!VIEW_ONLY && d.isStart) {
+      const b = document.createElement('button'); b.className = 'linkbtn';
+      b.textContent = 'Not actually a period? Remove this period start';
+      b.onclick = () => removeStart(d.date, b);
+      box.prepend(b);
+    }
     $('info').textContent = d.empty ? d.date + ': no data yet' :
       `${d.date}: cycle day ${d.day} · ${d.phase} · mood ${d.logged !== null ? d.logged + ' (logged)' : d.expected + ' (forecast)'}`;
     if (!VIEW_ONLY && d.logged !== null) { $('mood').value = d.logged; showMood(); }
