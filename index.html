@@ -188,10 +188,10 @@
     }).catch(e => toast(e.message));
   }
   let selected = null, lastDays = [];
-  // Her page: ring the day she's logging for.
+  // Ring the day being looked at: her logging date, or on the viewer page the last day tapped.
   function markSelected() {
-    if (VIEW_ONLY) return;
-    document.querySelectorAll('.cell').forEach(c => c.classList.toggle('sel', c.dataset.date === $('date').value));
+    const target = VIEW_ONLY ? selected : $('date').value;
+    document.querySelectorAll('.cell').forEach(c => c.classList.toggle('sel', c.dataset.date === target));
   }
   // Undo a mistaken "Period started": first tap asks, second tap removes.
   function removeStart(date, btn) {
@@ -240,7 +240,7 @@
         (!d.empty && d.logged === null ? ' forecast' : '') + (d.isToday ? ' today' : '');
       if (!d.empty) el.style.background = d.color;
       el.dataset.date = d.date;
-      if (!VIEW_ONLY && d.date === $('date').value) el.classList.add('sel');
+      if (d.date === (VIEW_ONLY ? selected : $('date').value)) el.classList.add('sel');
       el.textContent = i + 1;
       if (d.notes && d.notes.length) { const ht = document.createElement('span'); ht.className = 'heart'; ht.textContent = '♥'; el.appendChild(ht); }
       el.onclick = () => pick(d);
@@ -253,6 +253,7 @@
 
   function pick(d) {
     selected = d.date;
+    if (VIEW_ONLY) markSelected();
     const box = $('notes'); box.innerHTML = '';
     (d.notes || []).forEach(n => {
       const el = document.createElement('div'); el.className = 'note';
